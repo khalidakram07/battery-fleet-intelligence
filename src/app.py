@@ -62,6 +62,23 @@ class AskBody(BaseModel):
     question: str
 
 
+@app.on_event("startup")
+def _ensure_built():
+    """On a fresh cloud deploy the data + DB don't exist (they're gitignored).
+    Build them once on startup so the app is self-contained on any free host."""
+    if _db_ready():
+        return
+    try:
+        from . import generate_data, pipeline, ml_model
+        print("[startup] No database found - building data, pipeline, and model …")
+        generate_data.main()
+        pipeline.run(verbose=False)
+        ml_model.train_and_score(verbose=False)
+        print("[startup] Build complete.")
+    except Exception as e:  # noqa: BLE001 - log but don't crash the web process
+        print(f"[startup] Build failed: {e}")
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
     return templates.TemplateResponse("index.html", {"request": request, "ready": _db_ready()})

@@ -1,0 +1,16 @@
+# Render Blueprint - deploys this FastAPI app on Render's free tier.
+# In the Render dashboard: New > Blueprint > connect this GitHub repo.
+services:
+  - type: web
+    name: battery-fleet-intelligence
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn src.app:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      # Optional: enable live Claude answers. Leave unset to run in fallback mode.
+      # Set this in the Render dashboard (Environment tab), do NOT commit a real key.
+      - key: ANTHROPIC_API_KEY
+        sync: false

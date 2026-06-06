@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Battery Fleet Intelligence Platform</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#171e26; --panel2:#1e2832; --line:#2a3744;
+    --txt:#e6edf3; --muted:#8b9bb0; --accent:#3fb950; --accent2:#58a6ff;
+    --high:#f85149; --med:#d29922; --low:#3fb950;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--txt);line-height:1.45}
+  header{padding:22px 28px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+  header h1{font-size:20px;font-weight:650;display:flex;align-items:center;gap:10px}
+  header .sub{color:var(--muted);font-size:13px;margin-top:3px}
+  .badge{font-size:11px;padding:3px 9px;border-radius:20px;background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
+  main{padding:24px 28px;max-width:1320px;margin:0 auto}
+  .grid{display:grid;gap:16px}
+  .kpis{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:22px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .kpi .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  .kpi .value{font-size:30px;font-weight:680;margin-top:6px}
+  .kpi .value small{font-size:15px;color:var(--muted);font-weight:400}
+  .charts{grid-template-columns:repeat(2,1fr)}
+  .charts .full{grid-column:1/-1}
+  h2{font-size:14px;font-weight:600;margin-bottom:14px;color:var(--txt)}
+  h2 span{color:var(--muted);font-weight:400;font-size:12px}
+  canvas{max-height:260px}
+  .section{margin-top:24px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+  tbody tr:hover{background:var(--panel2)}
+  .pill{font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600}
+  .pill.High{background:rgba(248,81,73,.15);color:var(--high)}
+  .pill.Medium{background:rgba(210,153,34,.15);color:var(--med)}
+  .pill.Low{background:rgba(63,185,80,.15);color:var(--low)}
+  .filters{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+  select,button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-size:13px;cursor:pointer}
+  button:hover{border-color:var(--accent2)}
+  /* AI panel */
+  .ai{grid-column:1/-1}
+  .ai .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .chip{font-size:12px;padding:6px 11px;border-radius:18px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;color:var(--muted)}
+  .chip:hover{border-color:var(--accent);color:var(--txt)}
+  .ai-input{display:flex;gap:8px}
+  .ai-input input{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;color:var(--txt);font-size:14px}
+  .answer{margin-top:14px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:16px;white-space:pre-wrap;font-size:13.5px;display:none}
+  .answer .meta{font-size:11px;color:var(--muted);margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .dq-item{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;gap:12px}
+  .dq-item .v{font-variant-numeric:tabular-nums;font-weight:600}
+  .dq .info{color:var(--muted)} .dq .warn .v{color:var(--med)} .dq .fail .v{color:var(--high)}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
+  .muted{color:var(--muted)} .err{color:var(--high)}
+  footer{padding:20px 28px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);margin-top:30px}
+  @media(max-width:760px){.charts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🔋 Battery Fleet Intelligence Platform</h1>
+    <div class="sub">Unified view across ERP, telemetry &amp; field data · AI-assisted health analysis</div>
+  </div>
+  <div><span class="badge" id="modeBadge">loading…</span></div>
+</header>
+
+<main>
+  {% if not ready %}
+  <div class="card err">
+    <strong>Database not built yet.</strong> Run <code>python -m src.pipeline</code> then
+    <code>python -m src.ml_model</code>, and refresh.
+  </div>
+  {% endif %}
+
+  <div class="grid kpis" id="kpis"></div>
+
+  <div class="grid charts">
+    <div class="card"><h2>Risk distribution <span>· model output</span></h2><canvas id="riskChart"></canvas></div>
+    <div class="card"><h2>Avg risk by site <span>· where to focus</span></h2><canvas id="siteChart"></canvas></div>
+    <div class="card"><h2>SoH vs. internal resistance <span>· degradation signature</span></h2><canvas id="scatterChart"></canvas></div>
+    <div class="card"><h2>Failure-risk drivers <span>· feature importance</span></h2><canvas id="featChart"></canvas></div>
+  </div>
+
+  <!-- AI Fleet Analyst -->
+  <div class="section card ai">
+    <h2>🤖 Ask the AI Fleet Analyst <span>· Claude + tool-use + RAG over your data</span></h2>
+    <div class="chips" id="chips"></div>
+    <div class="ai-input">
+      <input id="q" placeholder="e.g. Which batteries are most likely to fail and what should we do?"
+             onkeydown="if(event.key==='Enter')askAI()">
+      <button onclick="askAI()">Ask</button>
+    </div>
+    <div class="answer" id="answer"></div>
+  </div>
+
+  <div class="grid charts section">
+    <div class="card">
+      <h2>Fleet register <span>· highest risk first</span></h2>
+      <div class="filters">
+        <select id="fBand" onchange="loadTable()">
+          <option value="">All risk bands</option><option>High</option><option>Medium</option><option>Low</option>
+        </select>
+        <select id="fSite" onchange="loadTable()"><option value="">All sites</option></select>
+      </div>
+      <div style="max-height:360px;overflow:auto"><table id="tbl"><thead><tr>
+        <th>ID</th><th>Site</th><th>Chemistry</th><th>SoH%</th><th>Resist.</th><th>Risk</th><th>Band</th><th>Status</th>
+      </tr></thead><tbody></tbody></table></div>
+    </div>
+    <div class="card dq">
+      <h2>Data quality report <span>· automated pipeline checks</span></h2>
+      <div id="dq"></div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  Synthetic data · Built with FastAPI, scikit-learn &amp; the Anthropic API ·
+  Portfolio project demonstrating data pipelines, BI dashboards &amp; AI tooling.
+</footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt = n => (n===null||n===undefined)?'–':n;
+let charts = {};
+
+async function getJSON(u, opts){ const r = await fetch(u, opts); return r.json(); }
+
+async function init(){
+  const k = await getJSON('/api/kpis');
+  if(k.error){ $('#modeBadge').textContent='DB not built'; return; }
+  $('#kpis').innerHTML = [
+    ['Total batteries', k.total, ''],
+    ['Avg State of Health', k.avg_soh, '%'],
+    ['High-risk assets', k.high_risk, ''],
+    ['Avg risk score', k.avg_risk, '/100'],
+    ['Model AUC', (k.model&&k.model.holdout_auc)||'–', ''],
+  ].map(([l,v,u])=>`<div class="card kpi"><div class="label">${l}</div>
+      <div class="value">${fmt(v)}<small>${u}</small></div></div>`).join('');
+  $('#modeBadge').textContent = (k.model&&k.model.model) ? 'Model: RandomForest' : 'ready';
+  drawCharts();
+  loadFilters();
+  loadTable();
+  loadDQ();
+  loadChips();
+}
+
+const C = {grid:'#2a3744', txt:'#8b9bb0', high:'#f85149', med:'#d29922', low:'#3fb950', blue:'#58a6ff'};
+const bandColor = b => ({High:C.high, Medium:C.med, Low:C.low}[b]||C.blue);
+
+async function drawCharts(){
+  const d = await getJSON('/api/charts');
+  Chart.defaults.color = C.txt; Chart.defaults.borderColor = C.grid; Chart.defaults.font.size = 11;
+
+  charts.risk = new Chart($('#riskChart'), {type:'doughnut',
+    data:{labels:d.risk_bands.map(r=>r.label),
+      datasets:[{data:d.risk_bands.map(r=>r.value),
+        backgroundColor:d.risk_bands.map(r=>bandColor(r.label)), borderWidth:0}]},
+    options:{plugins:{legend:{position:'right'}},cutout:'62%'}});
+
+  charts.site = new Chart($('#siteChart'), {type:'bar',
+    data:{labels:d.by_site.map(r=>r.label),
+      datasets:[{label:'Avg risk',data:d.by_site.map(r=>r.avg_risk),
+        backgroundColor:d.by_site.map(r=>r.avg_risk>50?C.high:r.avg_risk>33?C.med:C.low)}]},
+    options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,max:100}}}});
+
+  charts.scatter = new Chart($('#scatterChart'), {type:'scatter',
+    data:{datasets:['High','Medium','Low'].map(b=>({label:b,
+      data:d.soh_vs_resistance.filter(p=>p.band===b).map(p=>({x:p.x,y:p.y})),
+      backgroundColor:bandColor(b),pointRadius:3}))},
+    options:{scales:{x:{title:{display:true,text:'State of Health %'}},
+      y:{title:{display:true,text:'Internal resistance (mOhm)'}}}}});
+
+  charts.feat = new Chart($('#featChart'), {type:'bar',
+    data:{labels:d.feature_importance.map(r=>r.label),
+      datasets:[{data:d.feature_importance.map(r=>r.value),backgroundColor:C.blue}]},
+    options:{indexAxis:'y',plugins:{legend:{display:false}}}});
+}
+
+async function loadFilters(){
+  const d = await getJSON('/api/charts');
+  $('#fSite').innerHTML = '<option value="">All sites</option>' +
+    d.by_site.map(s=>`<option>${s.label}</option>`).join('');
+}
+
+async function loadTable(){
+  const band=$('#fBand').value, site=$('#fSite').value;
+  const u = `/api/batteries?limit=100${band?`&risk_band=${band}`:''}${site?`&site=${encodeURIComponent(site)}`:''}`;
+  const d = await getJSON(u);
+  $('#tbl tbody').innerHTML = (d.rows||[]).map(r=>`<tr>
+    <td>${r.battery_id}</td><td>${r.site}</td><td>${r.chemistry}</td>
+    <td>${r.state_of_health_pct}</td><td>${r.internal_resistance_mohm}</td>
+    <td>${r.risk_score}</td><td><span class="pill ${r.risk_band}">${r.risk_band}</span></td>
+    <td class="muted">${r.status_reconciled}</td></tr>`).join('');
+}
+
+async function loadDQ(){
+  const d = await getJSON('/api/data-quality');
+  $('#dq').innerHTML = (d.checks||[]).map(c=>`
+    <div class="dq-item ${c.severity}"><span><span class="dot" style="background:${
+      c.severity==='fail'?C.high:c.severity==='warn'?C.med:C.txt}"></span>${c.check}
+      <span class="muted">— ${c.detail}</span></span>
+      <span class="v">${c.value}</span></div>`).join('');
+}
+
+const SAMPLE_Q = [
+  'Which batteries are most likely to fail and what should we do?',
+  'Which site needs the most attention?',
+  'Break down the fleet by chemistry',
+  'How healthy is the fleet overall?'
+];
+function loadChips(){
+  $('#chips').innerHTML = SAMPLE_Q.map(q=>`<span class="chip" onclick="setQ(this)">${q}</span>`).join('');
+}
+function setQ(el){ $('#q').value = el.textContent; askAI(); }
+
+async function askAI(){
+  const q = $('#q').value.trim(); if(!q) return;
+  const a = $('#answer'); a.style.display='block';
+  a.innerHTML = '<span class="muted">Analyzing fleet data…</span>';
+  try{
+    const d = await getJSON('/api/ask', {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({question:q})});
+    if(d.error){ a.innerHTML = `<span class="err">${d.error}</span>`; return; }
+    const tools = (d.tools_used||[]).map(t=>t.tool).join(', ') || 'none';
+    a.innerHTML = `<div class="meta">mode: ${d.mode} · tools: ${tools} · sources: ${(d.sources||[]).join('; ')}</div>${d.answer}`;
+  }catch(e){ a.innerHTML = `<span class="err">Request failed: ${e}</span>`; }
+}
+
+init();
+</script>
+</body>
+</html>
